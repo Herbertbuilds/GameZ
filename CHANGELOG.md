@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- "Hide sidebar in games" is now also a switch at the bottom of the in-game
+  panel, not only in the app. The setting is shared, so either place works.
+- The in-game panel is sized from the current display rotation, so the restore
+  button and hide switch stay on screen in landscape.
+
 ## 1.0.0 — 2026-12-11
 
 First public release.

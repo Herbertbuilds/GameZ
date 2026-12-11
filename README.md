@@ -27,7 +27,9 @@ something goes wrong.
 
 It is a sidebar in the sense that you tap a floating orange bolt on the edge
 of the screen during play. If you do not want it, turn on **Hide sidebar in
-games** — boosts still apply, you just change toggles from the app instead.
+games** — either in the panel itself or in the app under *Permissions →
+Sidebar service*. Boosts still apply, you just change toggles from the app
+instead; turn the switch back off to bring the pill back.
 
 ## Boost toggles
 

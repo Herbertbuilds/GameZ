@@ -13,12 +13,14 @@ import android.content.res.ColorStateList
 import android.content.pm.ServiceInfo
 import android.graphics.Color
 import android.graphics.PixelFormat
+import android.graphics.Point
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.provider.Settings
+import android.util.DisplayMetrics
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -74,10 +76,12 @@ class GameService : Service() {
     private var handleParams: WindowManager.LayoutParams? = null
     private var handleAttached = false
     private var panelView: LinearLayout? = null
+    private var panelScroll: ScrollView? = null
     private var panelParams: WindowManager.LayoutParams? = null
     private var panelAttached = false
     private var panelStatus: TextView? = null
     private var masterSwitch: Switch? = null
+    private var sidebarSwitch: Switch? = null
     private var updatingUi = false
     private val panelRows = mutableListOf<Pair<String, Switch>>()
     private var shownGame: String? = null
@@ -532,9 +536,10 @@ class GameService : Service() {
                 rows.addView(row)
             }
             scroll.addView(rows)
+            panelScroll = scroll
             addView(scroll, LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                (resources.displayMetrics.heightPixels * 0.62).toInt(),
+                (resources.displayMetrics.heightPixels * 0.55).toInt(),
             ))
 
             val restoreBtn = TextView(context).apply {
@@ -549,6 +554,39 @@ class GameService : Service() {
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
             lp.topMargin = dp(10)
             addView(restoreBtn, lp)
+
+            val hideRow = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(10), 0, dp(2))
+            }
+            val hideTexts = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+            hideTexts.addView(TextView(context).apply {
+                text = "Hide sidebar in games"
+                setTextColor(Color.WHITE)
+                textSize = 14f
+            })
+            hideTexts.addView(TextView(context).apply {
+                text = "Removes this pill and panel. Turn it back on in the GameZ app."
+                setTextColor(0xFF999999.toInt())
+                textSize = 11f
+            })
+            hideRow.addView(
+                hideTexts,
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f),
+            )
+            sidebarSwitch = Switch(context).apply {
+                tintSwitch(this)
+                setOnCheckedChangeListener { _, checked ->
+                    if (!updatingUi) {
+                        prefs.sidebarHidden = checked
+                        updateOverlayVisibility()
+                    }
+                }
+            }
+            hideRow.addView(sidebarSwitch)
+            addView(hideRow, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         }
     }
 
@@ -615,16 +653,39 @@ class GameService : Service() {
         handleAttached = false
     }
 
+    /** Display size in the current rotation, unlike the service's stale resources metrics. */
+    private fun screenSize(): Point =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val b = wm.currentWindowMetrics.bounds
+            Point(b.width(), b.height())
+        } else {
+            val dm = DisplayMetrics()
+            @Suppress("DEPRECATION")
+            wm.defaultDisplay.getRealMetrics(dm)
+            Point(dm.widthPixels, dm.heightPixels)
+        }
+
     private fun showPanel() {
         if (panelAttached) return
         if (!Settings.canDrawOverlays(this)) return
         ensureViews()
         val pv = panelView!!
-        val w = resources.displayMetrics.widthPixels
+        val screen = screenSize()
+        val w = screen.x
+        val screenH = screen.y
         val panelW = minOf(dp(320), w - dp(16))
+        // Keep header, status, restore and hide rows visible; only the list scrolls.
+        val chrome = dp(210)
+        val scrollH = (screenH - chrome - dp(16)).coerceAtLeast(dp(140))
+        panelScroll?.let { sv ->
+            val lp = sv.layoutParams
+            lp.height = scrollH
+            sv.layoutParams = lp
+        }
+        val panelH = scrollH + chrome
         val hp = handleParams
         val px = if (hp != null && hp.x > w / 2) hp.x - panelW - dp(8) else (hp?.x ?: 0) + dp(48)
-        val py = (hp?.y ?: dp(64)).coerceIn(dp(8), (resources.displayMetrics.heightPixels - dp(200)).coerceAtLeast(dp(8)))
+        val py = (hp?.y ?: dp(64)).coerceIn(dp(8), (screenH - panelH - dp(8)).coerceAtLeast(dp(8)))
         panelParams = WindowManager.LayoutParams(
             panelW, WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
@@ -701,6 +762,7 @@ class GameService : Service() {
         updatingUi = true
         masterSwitch?.isChecked = master
         masterSwitch?.isEnabled = game != null
+        sidebarSwitch?.isChecked = prefs.sidebarHidden
         for ((id, sw) in panelRows) {
             sw.isChecked = id in selected
             sw.isEnabled = master && game != null
