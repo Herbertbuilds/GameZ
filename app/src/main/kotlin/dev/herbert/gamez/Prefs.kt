@@ -36,11 +36,6 @@ class Prefs(context: Context) {
         get() = sp.getInt(KEY_BRIGHTNESS, 255).coerceIn(10, 255)
         set(v) { sp.edit().putInt(KEY_BRIGHTNESS, v.coerceIn(10, 255)).commit() }
 
-    /** When true, the floating edge pill and panel are not shown during games. */
-    var sidebarHidden: Boolean
-        get() = sp.getBoolean(KEY_SIDEBAR_HIDDEN, false)
-        set(v) { sp.edit().putBoolean(KEY_SIDEBAR_HIDDEN, v).commit() }
-
     /** How long a non-game app must stay foreground before boosts revert. */
     var debounceMs: Long
         get() = sp.getLong(KEY_DEBOUNCE, 3_000L)
@@ -53,7 +48,6 @@ class Prefs(context: Context) {
         private const val KEY_TOGGLES_INIT = "toggles_init"
         private const val KEY_BRIGHTNESS = "brightness"
         private const val KEY_DEBOUNCE = "debounce_ms"
-        private const val KEY_SIDEBAR_HIDDEN = "sidebar_hidden"
     }
 }
 

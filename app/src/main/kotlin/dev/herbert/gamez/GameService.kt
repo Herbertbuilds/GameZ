@@ -14,6 +14,7 @@ import android.content.pm.ServiceInfo
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Point
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Handler
@@ -27,7 +28,6 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.FrameLayout
-import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Switch
@@ -72,19 +72,25 @@ class GameService : Service() {
     private var lastFallbackCheck = 0L
 
     // --- overlay (main thread only) ---
-    private var handleView: FrameLayout? = null
-    private var handleParams: WindowManager.LayoutParams? = null
-    private var handleAttached = false
+    private var edgeView: FrameLayout? = null
+    private var edgeParams: WindowManager.LayoutParams? = null
+    private var edgeAttached = false
     private var panelView: LinearLayout? = null
     private var panelScroll: ScrollView? = null
     private var panelParams: WindowManager.LayoutParams? = null
     private var panelAttached = false
     private var panelStatus: TextView? = null
     private var masterSwitch: Switch? = null
-    private var sidebarSwitch: Switch? = null
     private var updatingUi = false
     private val panelRows = mutableListOf<Pair<String, Switch>>()
     private var shownGame: String? = null
+
+    // --- FPS meter (main thread, backed by a sampling thread) ---
+    private var fpsView: TextView? = null
+    private var fpsParams: WindowManager.LayoutParams? = null
+    private var fpsAttached = false
+    private var fpsThread: Thread? = null
+    @Volatile private var fpsRunning = false
 
     // ---------------- lifecycle ----------------
 
@@ -146,8 +152,9 @@ class GameService : Service() {
             worker.execute { BoostEngine.revertAll(store, ids, ctx) }
         }
         mainHandler.post {
+            stopFpsMeter()
             hidePanel()
-            hideHandle()
+            hideEdge()
         }
         worker.shutdown()
         super.onDestroy()
@@ -440,7 +447,7 @@ class GameService : Service() {
         )
     }
 
-    private fun pillBackground(color: Int, radiusDp: Int): GradientDrawable =
+    private fun overlayBackground(color: Int, radiusDp: Int): GradientDrawable =
         GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = dp(radiusDp).toFloat()
@@ -449,20 +456,25 @@ class GameService : Service() {
         }
 
     private fun ensureViews() {
-        if (handleView != null) return
+        if (edgeView != null) return
 
-        handleView = FrameLayout(this).apply {
-            background = pillBackground(0xFFFF6B1A.toInt(), 20)
-            addView(ImageView(context).apply {
-                setImageResource(R.drawable.ic_bolt)
-                layoutParams = FrameLayout.LayoutParams(dp(26), dp(26), Gravity.CENTER)
+        // Thin invisible touch strip on the right edge with a subtle grabber
+        // bar. Swiping inward opens the panel; nothing is drawn over the game
+        // the rest of the time.
+        edgeView = FrameLayout(this).apply {
+            background = ColorDrawable(0x01000000)
+            addView(View(context).apply {
+                // Slim orange grabber so the strip is easy to find on any game
+                // screen, without a big button floating over the game.
+                background = overlayBackground(0xFFFF6B1A.toInt(), 3)
+                layoutParams = FrameLayout.LayoutParams(dp(6), dp(72), Gravity.CENTER or Gravity.RIGHT)
             })
-            setOnTouchListener { _, ev -> onHandleTouch(ev) }
+            setOnTouchListener { _, ev -> onEdgeTouch(ev) }
         }
 
         panelView = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = pillBackground(0xF2141A22.toInt(), 16)
+            background = overlayBackground(0xF2141A22.toInt(), 16)
             setPadding(dp(14), dp(10), dp(14), dp(10))
 
             val header = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
@@ -546,7 +558,7 @@ class GameService : Service() {
                 text = "Restore all settings now"
                 setTextColor(Color.WHITE)
                 gravity = Gravity.CENTER
-                background = pillBackground(0xFF8D2B00.toInt(), 10)
+                background = overlayBackground(0xFF8D2B00.toInt(), 10)
                 setPadding(0, dp(10), 0, dp(10))
                 setOnClickListener { onRestoreAllPressed() }
             }
@@ -554,57 +566,139 @@ class GameService : Service() {
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
             lp.topMargin = dp(10)
             addView(restoreBtn, lp)
-
-            val hideRow = LinearLayout(context).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(0, dp(10), 0, dp(2))
-            }
-            val hideTexts = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-            hideTexts.addView(TextView(context).apply {
-                text = "Hide sidebar in games"
-                setTextColor(Color.WHITE)
-                textSize = 14f
-            })
-            hideTexts.addView(TextView(context).apply {
-                text = "Removes this pill and panel. Turn it back on in the GameZ app."
-                setTextColor(0xFF999999.toInt())
-                textSize = 11f
-            })
-            hideRow.addView(
-                hideTexts,
-                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f),
-            )
-            sidebarSwitch = Switch(context).apply {
-                tintSwitch(this)
-                setOnCheckedChangeListener { _, checked ->
-                    if (!updatingUi) {
-                        prefs.sidebarHidden = checked
-                        updateOverlayVisibility()
-                    }
-                }
-            }
-            hideRow.addView(sidebarSwitch)
-            addView(hideRow, LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         }
     }
 
-    private fun clampHandle() {
-        val p = handleParams ?: return
-        val w = resources.displayMetrics.widthPixels
-        val h = resources.displayMetrics.heightPixels
-        val nx = p.x.coerceIn(0, (w - dp(40)).coerceAtLeast(0))
-        val ny = p.y.coerceIn(0, (h - dp(64)).coerceAtLeast(0))
-        if (nx != p.x || ny != p.y) {
-            p.x = nx; p.y = ny
-            if (handleAttached) try { wm.updateViewLayout(handleView, p) } catch (e: Exception) {}
+    private fun updateFpsVisibility() {
+        val show = synchronized(stateLock) {
+            currentGame != null && masterOn && selectedIds.contains("show_fps")
         }
+        if (show) startFpsMeter() else stopFpsMeter()
+    }
+
+    private fun ensureFpsView(): TextView {
+        fpsView?.let { return it }
+        val tv = TextView(this).apply {
+            setTextColor(Color.WHITE)
+            textSize = 12f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            background = overlayBackground(0xCC101418.toInt(), 10)
+            setPadding(dp(10), dp(5), dp(10), dp(5))
+            text = "FPS —"
+        }
+        fpsView = tv
+        return tv
+    }
+
+    private fun startFpsMeter() {
+        if (fpsRunning) return
+        if (!Settings.canDrawOverlays(this)) return
+        fpsRunning = true
+        val tv = ensureFpsView()
+        if (!fpsAttached) {
+            val params = fpsParams ?: WindowManager.LayoutParams(
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+                PixelFormat.TRANSLUCENT,
+            ).apply {
+                gravity = Gravity.TOP or Gravity.LEFT
+                x = dp(12)
+                y = dp(12)
+            }.also { fpsParams = it }
+            tv.text = "FPS —"
+            try {
+                wm.addView(tv, params)
+                fpsAttached = true
+            } catch (e: Exception) {
+                fpsRunning = false
+                return
+            }
+        }
+        fpsThread = Thread({
+            var prev = emptyMap<String, Long>()
+            var lastAt = 0L
+            try {
+                // TimeStats is the only per-layer frame counter that works on
+                // modern SurfaceFlinger; the old --latency history is gone.
+                BoostEngine.execSync("dumpsys SurfaceFlinger --timestats -enable")
+            } catch (e: Exception) {
+            }
+            while (fpsRunning) {
+                try {
+                    val pkg = synchronized(stateLock) { currentGame }
+                    if (pkg == null) break
+                    val counts = layerFrameCounts(pkg)
+                    val now = System.nanoTime()
+                    // The game can own several layers, including dead ones from
+                    // an earlier activity instance. The active layer is the one
+                    // with the biggest delta since the previous sample.
+                    val best = counts.mapNotNull { (name, total) ->
+                        prev[name]?.let { name to (total - it) }
+                    }.filter { it.second >= 0 }.maxByOrNull { it.second }
+                    var text: String? = null
+                    if (best == null || lastAt == 0L) {
+                        text = "FPS —"
+                    } else {
+                        val seconds = (now - lastAt) / 1_000_000_000.0
+                        if (seconds > 0.2) {
+                            text = "${(best.second / seconds).roundToInt()} FPS"
+                        }
+                    }
+                    prev = counts
+                    lastAt = now
+                    if (text != null) {
+                        val shown = text
+                        mainHandler.post { if (fpsRunning) fpsView?.text = shown }
+                    }
+                } catch (e: Exception) {
+                }
+                try {
+                    Thread.sleep(1_000)
+                } catch (e: InterruptedException) {
+                    break
+                }
+            }
+        }, "gamez-fps").apply { isDaemon = true; start() }
+    }
+
+    private fun stopFpsMeter() {
+        fpsRunning = false
+        fpsThread?.interrupt()
+        fpsThread = null
+        if (fpsAttached) {
+            try { wm.removeView(fpsView) } catch (e: Exception) {}
+            fpsAttached = false
+        }
+    }
+
+    /**
+     * Cumulative frames presented per layer for [pkg], read from SurfaceFlinger's
+     * per-layer TimeStats. Keeping the parse in awk avoids pulling the whole
+     * (very large) dump over the Shizuku bridge every second.
+     */
+    private fun layerFrameCounts(pkg: String): Map<String, Long> {
+        val cmd = "dumpsys SurfaceFlinger --timestats -dump | awk -v p=" +
+            BoostEngine.shellQuote(pkg) +
+            " '/^layerName = /{n=substr(\$0,13)}" +
+            " /^totalFrames = /{if (index(n,p)>0) print n \"|\" \$3}'"
+        val out = BoostEngine.execSync(cmd)
+        val counts = HashMap<String, Long>()
+        for (line in out.lines()) {
+            val sep = line.lastIndexOf('|')
+            if (sep <= 0) continue
+            val frames = line.substring(sep + 1).trim().toLongOrNull() ?: continue
+            counts[line.substring(0, sep)] = frames
+        }
+        return counts
     }
 
     private fun updateOverlayVisibility() {
-        if (!Settings.canDrawOverlays(this) || prefs.sidebarHidden) {
-            hidePanel(); hideHandle(); return
+        updateFpsVisibility()
+        if (!Settings.canDrawOverlays(this)) {
+            hidePanel(); hideEdge(); return
         }
         ensureViews()
         var game: String? = null
@@ -614,43 +708,38 @@ class GameService : Service() {
                 shownGame = game
                 refreshPanel()
             }
-            showHandle()
-            clampHandle()
+            showEdge()
         } else {
             shownGame = null
             hidePanel()
-            hideHandle()
+            hideEdge()
         }
     }
 
-    private fun showHandle() {
-        if (handleAttached) return
-        val hv = handleView!!
-        if (handleParams == null) {
-            val w = resources.displayMetrics.widthPixels
-            val h = resources.displayMetrics.heightPixels
-            handleParams = WindowManager.LayoutParams(
-                dp(40), dp(64),
+    private fun showEdge() {
+        if (edgeAttached) return
+        val ev = edgeView!!
+        if (edgeParams == null) {
+            edgeParams = WindowManager.LayoutParams(
+                dp(22), WindowManager.LayoutParams.MATCH_PARENT,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
                 PixelFormat.TRANSLUCENT,
             ).apply {
-                gravity = Gravity.TOP or Gravity.LEFT
-                x = (w - dp(48)).coerceAtLeast(0)
-                y = (h / 2 - dp(32)).coerceAtLeast(0)
+                gravity = Gravity.TOP or Gravity.RIGHT
             }
         }
         try {
-            wm.addView(hv, handleParams)
-            handleAttached = true
+            wm.addView(ev, edgeParams)
+            edgeAttached = true
         } catch (e: Exception) {
         }
     }
 
-    private fun hideHandle() {
-        if (!handleAttached) return
-        try { wm.removeView(handleView) } catch (e: Exception) {}
-        handleAttached = false
+    private fun hideEdge() {
+        if (!edgeAttached) return
+        try { wm.removeView(edgeView) } catch (e: Exception) {}
+        edgeAttached = false
     }
 
     /** Display size in the current rotation, unlike the service's stale resources metrics. */
@@ -683,9 +772,7 @@ class GameService : Service() {
             sv.layoutParams = lp
         }
         val panelH = scrollH + chrome
-        val hp = handleParams
-        val px = if (hp != null && hp.x > w / 2) hp.x - panelW - dp(8) else (hp?.x ?: 0) + dp(48)
-        val py = (hp?.y ?: dp(64)).coerceIn(dp(8), (screenH - panelH - dp(8)).coerceAtLeast(dp(8)))
+        val py = dp(8).coerceAtMost((screenH - panelH).coerceAtLeast(dp(8)))
         panelParams = WindowManager.LayoutParams(
             panelW, WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
@@ -693,7 +780,8 @@ class GameService : Service() {
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.TOP or Gravity.LEFT
-            x = px.coerceIn(dp(8), (w - panelW - dp(8)).coerceAtLeast(dp(8)))
+            // Slide out from the right edge the strip lives on.
+            x = (w - panelW - dp(8)).coerceAtLeast(dp(8))
             y = py
         }
         try {
@@ -710,41 +798,27 @@ class GameService : Service() {
         panelAttached = false
     }
 
-    private var touchStartX = 0
-    private var touchStartY = 0
-    private var touchRawX = 0f
-    private var touchRawY = 0f
-    private var touchDownAt = 0L
+    private var edgeDownX = 0f
+    private var edgeDownAt = 0L
 
-    private fun onHandleTouch(ev: MotionEvent): Boolean {
-        val p = handleParams ?: return false
+    /**
+     * The strip only reacts to an inward (leftward) swipe, so a tap or a game
+     * drag that starts on the edge never opens the panel by accident.
+     */
+    private fun onEdgeTouch(ev: MotionEvent): Boolean {
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                touchStartX = p.x; touchStartY = p.y
-                touchRawX = ev.rawX; touchRawY = ev.rawY
-                touchDownAt = ev.eventTime
-                return true
-            }
-            MotionEvent.ACTION_MOVE -> {
-                val w = resources.displayMetrics.widthPixels
-                val h = resources.displayMetrics.heightPixels
-                p.x = (touchStartX + (ev.rawX - touchRawX)).toInt()
-                    .coerceIn(0, (w - dp(40)).coerceAtLeast(0))
-                p.y = (touchStartY + (ev.rawY - touchRawY)).toInt()
-                    .coerceIn(0, (h - dp(64)).coerceAtLeast(0))
-                if (handleAttached) try { wm.updateViewLayout(handleView, p) } catch (e: Exception) {}
+                edgeDownX = ev.rawX
+                edgeDownAt = ev.eventTime
                 return true
             }
             MotionEvent.ACTION_UP -> {
-                val dist = kotlin.math.hypot((ev.rawX - touchRawX).toDouble(), (ev.rawY - touchRawY).toDouble())
-                val quick = ev.eventTime - touchDownAt < 350L
-                if (dist < dp(14) && quick) {
-                    if (panelAttached) hidePanel() else showPanel()
-                }
+                val dx = ev.rawX - edgeDownX
+                if (!panelAttached && dx <= -dp(24)) showPanel()
                 return true
             }
         }
-        return false
+        return true
     }
 
     private fun refreshPanel() {
@@ -762,7 +836,6 @@ class GameService : Service() {
         updatingUi = true
         masterSwitch?.isChecked = master
         masterSwitch?.isEnabled = game != null
-        sidebarSwitch?.isChecked = prefs.sidebarHidden
         for ((id, sw) in panelRows) {
             sw.isChecked = id in selected
             sw.isEnabled = master && game != null
@@ -786,6 +859,7 @@ class GameService : Service() {
             statusLine = if (on) "Applying boost…" else "Restoring settings…"
         }
         refreshPanel()
+        updateFpsVisibility()
         val c = ctx ?: return
         if (on) {
             val ids = idsToApply
@@ -818,6 +892,7 @@ class GameService : Service() {
         val c = ctx ?: return
         val def = ToggleRegistry.byId(id) ?: return
         refreshPanel()
+        updateFpsVisibility()
         worker.execute {
             val out = if (checked) BoostEngine.applyToggle(store, def, c)
             else BoostEngine.revertToggle(store, def, c)

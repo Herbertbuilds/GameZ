@@ -239,7 +239,6 @@ private fun GameZScreen() {
 
     var defaultIds by remember { mutableStateOf(prefs.defaultToggleIds) }
     var brightness by remember { mutableIntStateOf(prefs.brightnessLevel) }
-    var sidebarHidden by remember { mutableStateOf(prefs.sidebarHidden) }
     var search by remember { mutableStateOf("") }
     var restoreMessage by remember { mutableStateOf("") }
     var tab by remember { mutableStateOf(Tab.Permissions) }
@@ -322,11 +321,6 @@ private fun GameZScreen() {
                     usageAllowed = usageAllowed,
                     notifAllowed = notifAllowed,
                     serviceRunning = serviceRunning,
-                    sidebarHidden = sidebarHidden,
-                    onSidebarHiddenChange = {
-                        sidebarHidden = it
-                        prefs.sidebarHidden = it
-                    },
                     onShizukuAction = { action ->
                         when (action) {
                             "download" -> context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://shizuku.rikka.app/download/")))
@@ -426,8 +420,6 @@ private fun PermissionsTab(
     usageAllowed: Boolean,
     notifAllowed: Boolean,
     serviceRunning: Boolean,
-    sidebarHidden: Boolean,
-    onSidebarHiddenChange: (Boolean) -> Unit,
     onShizukuAction: (String) -> Unit,
     onOverlayClick: () -> Unit,
     onUsageClick: () -> Unit,
@@ -447,8 +439,7 @@ private fun PermissionsTab(
             onGrantUsageViaShizuku = onGrantUsageViaShizuku, onNotifClick = onNotifClick,
             shizukuGranted = shizukuStatus == ShizukuStatus.GRANTED)
         ServiceCard(serviceRunning = serviceRunning, shizukuGranted = shizukuStatus == ShizukuStatus.GRANTED,
-            canOverlay = canOverlay, sidebarHidden = sidebarHidden,
-            onSidebarHiddenChange = onSidebarHiddenChange,
+            canOverlay = canOverlay,
             onStart = onServiceStart, onStop = onServiceStop)
         EmergencyRestoreCard(onRestore = onEmergencyRestore, message = restoreMessage)
     }
@@ -583,8 +574,6 @@ private fun ServiceCard(
     serviceRunning: Boolean,
     shizukuGranted: Boolean,
     canOverlay: Boolean,
-    sidebarHidden: Boolean,
-    onSidebarHiddenChange: (Boolean) -> Unit,
     onStart: () -> Unit,
     onStop: () -> Unit,
 ) {
@@ -596,34 +585,11 @@ private fun ServiceCard(
             Text("Sidebar service", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
 
             Text(
-                if (serviceRunning) "Watching now. Open a watched game and tap the orange edge pill."
+                if (serviceRunning) "Watching now. Open a watched game and swipe in from the right edge."
                 else "Not running. The sidebar only appears while a watched game is in front.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        "Hide sidebar in games",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Medium,
-                    )
-                    Text(
-                        "No floating orange pill while you play. Boosts still apply; change toggles from this app.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Switch(
-                    checked = sidebarHidden,
-                    onCheckedChange = onSidebarHiddenChange,
-                    modifier = Modifier.padding(start = 16.dp),
-                )
-            }
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
@@ -1017,7 +983,7 @@ private fun BoostTab(
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Boost options", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             Text(
-                "Options switched on here start ON when a watched game opens. Tap the orange edge pill in-game to change live.",
+                "Options switched on here start ON when a watched game opens. Swipe in from the right edge in-game to change live.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

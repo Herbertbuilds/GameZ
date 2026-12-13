@@ -1,7 +1,7 @@
 # GameZ
 
-A Shizuku-powered gaming boost sidebar for Android. Open a game, tap the
-orange edge pill, and GameZ applies the settings you chose — then puts every
+A Shizuku-powered gaming boost sidebar for Android. Open a game, swipe in from
+the right edge, and GameZ applies the settings you chose — then puts every
 one of them back when you leave the game.
 
 No root. No telemetry. No `INTERNET` permission.
@@ -25,11 +25,10 @@ snapshotted *before* it is written, and restored when the game leaves the
 foreground, when you stop the service, or from **Emergency restore** if
 something goes wrong.
 
-It is a sidebar in the sense that you tap a floating orange bolt on the edge
-of the screen during play. If you do not want it, turn on **Hide sidebar in
-games** — either in the panel itself or in the app under *Permissions →
-Sidebar service*. Boosts still apply, you just change toggles from the app
-instead; turn the switch back off to bring the pill back.
+It is a sidebar in the sense that during play you swipe in from the right edge
+of the screen and the boost panel slides out. A slim orange grabber bar marks
+where the strip is; nothing else is drawn over the game, and the strip only
+takes touches in that one narrow column.
 
 ## Boost toggles
 
@@ -50,6 +49,7 @@ marked **experimental** are vendor specific or carry a trade-off.
 - Max manual brightness (with brightness slider in-app)
 - Refresh rate: maximum — peak/min set to the panel's highest rate
 - Lock rotation to landscape
+- Show FPS — small non-interactive counter in the corner while a game runs
 - Disable window blurs
 - Immersive navigation bar **experimental**
 - Screen timeout 30 min — only raises a shorter timeout
@@ -115,9 +115,9 @@ interventions at launch.
 5. Start the sidebar service — it starts when the app opens and after reboot,
    or use the **GameZ sidebar** Quick Settings tile.
 
-When a watched game is in front, tap the orange edge pill to open the panel,
-flip the master switch, or change toggles live. Tap **✕** to close the panel;
-the pill stays until you leave the game.
+When a watched game is in front, swipe in from the right edge to open the
+panel, flip the master switch, or change toggles live. Tap **✕** to close the
+panel; the strip is there until you leave the game.
 
 ## Safety and restore
 
@@ -138,7 +138,7 @@ afterwards. That is expected, not a bug.
 
 | Permission | Why |
 |---|---|
-| `SYSTEM_ALERT_WINDOW` | The floating pill and boost panel |
+| `SYSTEM_ALERT_WINDOW` | The edge swipe strip, boost panel and FPS counter |
 | `PACKAGE_USAGE_STATS` | Detect which app/game is in the foreground |
 | `POST_NOTIFICATIONS` | Foreground service notification and status actions |
 | `FOREGROUND_SERVICE` / `SPECIAL_USE` | Keep watching while a game runs |
@@ -176,7 +176,7 @@ app/src/main/kotlin/dev/herbert/gamez/
   MainActivity.kt      Compose UI (Permissions, Toggles, Games)
   Theme.kt             Material 3 theme and tokens
   Toggles.kt           Toggle registry: ids, descriptions, apply/revert rules
-  GameService.kt       Foreground watcher, overlay pill/panel, session loop
+  GameService.kt       Foreground watcher, edge swipe panel, FPS meter, session loop
   ShizukuEngine.kt     Shizuku binding, snapshot store, apply/revert engine
   ShellUserService.kt  Shizuku user service that executes shell commands
   GameZTileService.kt  Quick Settings tile

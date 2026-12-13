@@ -28,6 +28,11 @@ class ToggleDef(
     val applyCmds: (ToggleContext) -> List<String> = { emptyList() },
     /** Receives the snapshot map captured before apply (keys as in SnapshotStore). */
     val revertCmds: (ToggleContext, Map<String, String>) -> List<String> = { _, _ -> emptyList() },
+    /**
+     * Restore order on session end: higher runs first, so a display-size change
+     * snaps back before the smaller settings are put back one by one.
+     */
+    val restorePriority: Int = 0,
 )
 
 object Categories {
@@ -157,6 +162,13 @@ object ToggleRegistry {
             ),
         ),
         ToggleDef(
+            id = "show_fps",
+            title = "Show FPS",
+            desc = "Small frame-rate counter in the corner while a game runs. Reads the frames actually presented by the display, so it shows the real in-game FPS.",
+            category = Categories.DISPLAY,
+            defaultOn = false,
+        ),
+        ToggleDef(
             id = "rotation_lock_landscape",
             title = "Lock rotation to landscape",
             desc = "Accelerometer rotation off, user rotation forced to landscape while gaming.",
@@ -214,9 +226,10 @@ object ToggleRegistry {
         ToggleDef(
             id = "render_resolution_540p",
             title = "Render at 540p",
-            desc = "Renders at 540x1200 (75%) and upscales — big FPS gain in GPU-bound games. Density is scaled too, so the UI keeps its normal size. Previous display size/density restored after.",
+            desc = "Renders at 540x1200 (75%) and upscales — big FPS gain in GPU-bound games. Density is scaled too, so the UI keeps its normal size. Restoring the display on exit can make the phone lag for a second.",
             category = Categories.DISPLAY,
             experimental = true,
+            restorePriority = 10,
             extraReads = listOf(
                 ExtraRead("size") { "wm size" },
                 ExtraRead("density") { "wm density" },

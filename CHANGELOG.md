@@ -2,10 +2,21 @@
 
 ## Unreleased
 
-- "Hide sidebar in games" is now also a switch at the bottom of the in-game
-  panel, not only in the app. The setting is shared, so either place works.
+- The floating orange pill is gone. The in-game panel now opens by swiping in
+  from a slim orange grabber at the right edge, so nothing else floats over the
+  game. The strip only takes touches in its narrow column.
+- The "Hide sidebar in games" switch was removed — the edge strip is discreet
+  enough to always stay available.
 - The in-game panel is sized from the current display rotation, so the restore
-  button and hide switch stay on screen in landscape.
+  button and switches stay on screen in landscape.
+- The panel is anchored to the right edge it slides out from.
+- New **Show FPS** toggle: a small, non-interactive frame-rate counter in the
+  corner while a watched game runs. It counts frames the display actually
+  presented (SurfaceFlinger per-layer TimeStats), so it reflects real in-game
+  FPS rather than a target rate.
+- Display settings are restored first when a game closes, so the resolution
+  snaps back before the smaller tweaks. "Render at 540p" now warns that the
+  switch back can lag the phone for a second.
 
 ## 1.0.0 — 2026-12-11
 

@@ -222,6 +222,7 @@ object BoostEngine {
 
     fun revertAll(store: SnapshotStore, ids: Collection<String>, ctx: ToggleContext): String =
         ids.mapNotNull { ToggleRegistry.byId(it) }
+            .sortedByDescending { it.restorePriority }
             .joinToString("\n") { revertToggle(store, it, ctx) }
 
     /** Restores whatever a previous (possibly dead) session left in the snapshot store. */
