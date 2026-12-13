@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.1.0 — 2026-12-13
 
 - The floating orange pill is gone. The in-game panel now opens by swiping in
   from a slim orange grabber at the right edge, so nothing else floats over the
