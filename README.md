@@ -221,5 +221,9 @@ private vulnerability reporting, not a public issue (see
 
 Apache License 2.0 — see [LICENSE](LICENSE).
 
+The header wordmark uses **Bebas Neue** by Dharma Type, licensed under the
+SIL Open Font License 1.1 — see [licenses/BebasNeue-OFL.txt](licenses/BebasNeue-OFL.txt).
+
+
 GameZ is not affiliated with Shizuku, Rikka, Samsung, or any game publisher.
 Changing system settings carries risk; use it at your own discretion.

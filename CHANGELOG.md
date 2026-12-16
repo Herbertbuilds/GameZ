@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- New app header wordmark: condensed caps with an orange Z, a slanted orange
+  stripe and a monospace "SHIZUKU · SYSTEM BOOST" subline, replacing the
+  orange bolt tile. Uses Bebas Neue (SIL OFL, see `licenses/`).
+
 ## 1.1.0 — 2026-12-13
 
 - The floating orange pill is gone. The in-game panel now opens by swiping in

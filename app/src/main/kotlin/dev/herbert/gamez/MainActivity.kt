@@ -74,12 +74,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -168,6 +175,78 @@ private fun loadApps(context: Context): List<AppEntry> {
         result.add(AppEntry(info.packageName, label, isGame, drawableToBitmap(context, info.packageName)))
     }
     return result.sortedWith(compareByDescending<AppEntry> { it.isGame }.thenBy { it.label.lowercase() })
+}
+
+private val BrandDisplayFont = FontFamily(Font(R.font.bebas_neue, FontWeight.Normal))
+
+/**
+ * Pit-lane wordmark: condensed caps with an orange Z, a skewed orange wash
+ * behind the first letters, and a mono telemetry subline.
+ */
+@Composable
+private fun BrandHeader() {
+    val orange = MaterialTheme.colorScheme.primary
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box(
+            modifier = Modifier.drawBehind {
+                val left = -2.dp.toPx()
+                val top = 6.dp.toPx()
+                val h = 38.dp.toPx()
+                val w = 148.dp.toPx()
+                val skew = h * 0.18f
+                // Translucent orange block leaning left as it drops.
+                drawPath(
+                    Path().apply {
+                        moveTo(left, top)
+                        lineTo(left + w, top)
+                        lineTo(left + w - skew, top + h)
+                        lineTo(left - skew, top + h)
+                        close()
+                    },
+                    Brush.horizontalGradient(
+                        colors = listOf(orange.copy(alpha = 0.24f), orange.copy(alpha = 0f)),
+                        startX = left,
+                        endX = left + w,
+                    ),
+                )
+                // Solid leading edge.
+                val barW = 3.dp.toPx()
+                drawPath(
+                    Path().apply {
+                        moveTo(left, top)
+                        lineTo(left + barW, top)
+                        lineTo(left + barW - skew, top + h)
+                        lineTo(left - skew, top + h)
+                        close()
+                    },
+                    orange,
+                )
+            },
+        ) {
+            Text(
+                text = buildAnnotatedString {
+                    append("GAME")
+                    withStyle(SpanStyle(color = orange)) { append("Z") }
+                },
+                fontFamily = BrandDisplayFont,
+                fontSize = 50.sp,
+                lineHeight = 52.sp,
+                letterSpacing = 3.sp,
+                color = MaterialTheme.colorScheme.onBackground,
+            )
+        }
+        Text(
+            text = buildAnnotatedString {
+                append("SHIZUKU ")
+                withStyle(SpanStyle(color = MaterialTheme.colorScheme.secondary)) { append("·") }
+                append(" SYSTEM BOOST")
+            },
+            fontFamily = FontFamily.Monospace,
+            fontSize = 9.5.sp,
+            letterSpacing = 2.4.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -263,44 +342,8 @@ private fun GameZScreen() {
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 item {
-                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(14.dp),
-                        ) {
-                            Surface(
-                                color = MaterialTheme.colorScheme.primary,
-                                shape = RoundedCornerShape(18.dp),
-                                modifier = Modifier.size(56.dp),
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        Icons.Filled.Bolt,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onPrimary,
-                                        modifier = Modifier.size(32.dp),
-                                    )
-                                }
-                            }
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(2.dp),
-                            ) {
-                                Text(
-                                    "GameZ",
-                                    style = MaterialTheme.typography.headlineMedium.copy(
-                                        fontWeight = FontWeight.ExtraBold,
-                                        letterSpacing = (-0.5f).sp,
-                                    ),
-                                    color = MaterialTheme.colorScheme.onBackground,
-                                )
-                                Text(
-                                    "Boost your games. Restore when you leave.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
+                    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                        BrandHeader()
 
                         StatusPillsRow(
                             shizukuStatus = shizukuStatus,
