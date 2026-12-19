@@ -618,11 +618,7 @@ class GameService : Service() {
             }
         }
         fpsThread = Thread({
-            var prev = emptyMap<String, Long>()
-            var lastAt = 0L
             try {
-                // TimeStats is the only per-layer frame counter that works on
-                // modern SurfaceFlinger; the old --latency history is gone.
                 BoostEngine.execSync("dumpsys SurfaceFlinger --timestats -enable")
             } catch (e: Exception) {
             }
@@ -630,35 +626,30 @@ class GameService : Service() {
                 try {
                     val pkg = synchronized(stateLock) { currentGame }
                     if (pkg == null) break
+                    // Start a fresh sampling window for every reading. TimeStats
+                    // stops tracking newly created layers once its table is full of
+                    // stale ones (a couple of hundred), which left the meter stuck
+                    // at 0 FPS after a game recreated its SurfaceView. Clearing
+                    // keeps the table tiny so the live layer is always counted.
+                    BoostEngine.execSync("dumpsys SurfaceFlinger --timestats -clear")
+                    val start = System.nanoTime()
+                    try {
+                        Thread.sleep(1_000)
+                    } catch (e: InterruptedException) {
+                        break
+                    }
                     val counts = layerFrameCounts(pkg)
-                    val now = System.nanoTime()
-                    // The game can own several layers, including dead ones from
-                    // an earlier activity instance. The active layer is the one
-                    // with the biggest delta since the previous sample.
-                    val best = counts.mapNotNull { (name, total) ->
-                        prev[name]?.let { name to (total - it) }
-                    }.filter { it.second >= 0 }.maxByOrNull { it.second }
-                    var text: String? = null
-                    if (best == null || lastAt == 0L) {
-                        text = "FPS —"
-                    } else {
-                        val seconds = (now - lastAt) / 1_000_000_000.0
-                        if (seconds > 0.2) {
-                            text = "${(best.second / seconds).roundToInt()} FPS"
-                        }
+                    val seconds = (System.nanoTime() - start) / 1_000_000_000.0
+                    // The game can own several layers (old and new activity
+                    // instances); the busiest one is the live surface.
+                    val frames = counts.values.maxOrNull()
+                    val text = when {
+                        frames == null -> "0 FPS"
+                        seconds > 0.2 -> "${(frames / seconds).roundToInt()} FPS"
+                        else -> "FPS —"
                     }
-                    prev = counts
-                    lastAt = now
-                    if (text != null) {
-                        val shown = text
-                        mainHandler.post { if (fpsRunning) fpsView?.text = shown }
-                    }
+                    mainHandler.post { if (fpsRunning) fpsView?.text = text }
                 } catch (e: Exception) {
-                }
-                try {
-                    Thread.sleep(1_000)
-                } catch (e: InterruptedException) {
-                    break
                 }
             }
         }, "gamez-fps").apply { isDaemon = true; start() }
@@ -685,14 +676,7 @@ class GameService : Service() {
             " '/^layerName = /{n=substr(\$0,13)}" +
             " /^totalFrames = /{if (index(n,p)>0) print n \"|\" \$3}'"
         val out = BoostEngine.execSync(cmd)
-        val counts = HashMap<String, Long>()
-        for (line in out.lines()) {
-            val sep = line.lastIndexOf('|')
-            if (sep <= 0) continue
-            val frames = line.substring(sep + 1).trim().toLongOrNull() ?: continue
-            counts[line.substring(0, sep)] = frames
-        }
-        return counts
+        return parseLayerFrameCounts(out)
     }
 
     private fun updateOverlayVisibility() {
@@ -979,4 +963,22 @@ class GameService : Service() {
         } catch (e: Exception) {
         }
     }
+}
+
+/**
+ * Parses lines of the form "layerName|totalFrames" emitted by the SurfaceFlinger
+ * awk filter. TimeStats can report the same layer name more than once (the live
+ * layer plus stale entries), so keep the largest count per name.
+ */
+internal fun parseLayerFrameCounts(out: String): Map<String, Long> {
+    val counts = HashMap<String, Long>()
+    for (line in out.lines()) {
+        val sep = line.lastIndexOf('|')
+        if (sep <= 0) continue
+        val frames = line.substring(sep + 1).trim().toLongOrNull() ?: continue
+        val name = line.substring(0, sep)
+        val prev = counts[name]
+        if (prev == null || frames > prev) counts[name] = frames
+    }
+    return counts
 }
